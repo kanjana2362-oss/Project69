@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="th" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบติดตามแผนงานโครงการ - โรงเรียนวัดพนมเศษ</title>
+    
+    <!-- CSS stylesheet -->
+    <link rel="stylesheet" href="style.css">
+    
+    <!-- CDNs for ApexCharts & Lucide Icons -->
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+
+    <!-- Loading Overlay (Visible on initial load) -->
+    <div id="loading-overlay" class="loading-overlay">
+        <div class="loading-spinner"></div>
+        <div class="loading-text">กำลังโหลดข้อมูลโครงการจาก Google Sheets...</div>
+    </div>
+
+    <div class="app-container">
+        
+        <!-- Header -->
+        <header class="glass">
+            <div class="logo-section">
+                <div class="school-logo">พศ</div>
+                <div class="title-section">
+                    <h1>ระบบติดตามแผนงานโครงการสำหรับผู้บริหาร</h1>
+                    <p>โรงเรียนวัดพนมเศษ สำนักงานเขตพื้นที่การศึกษาประถมศึกษานครสวรรค์ เขต 3</p>
+                </div>
+            </div>
+            
+            <div class="header-controls">
+                <!-- Theme Toggle Button -->
+                <button id="theme-toggle" class="btn-icon" title="สลับโหมดสว่าง/มืด" aria-label="Toggle Theme">
+                    <i data-lucide="moon"></i>
+                </button>
+                
+                <!-- Refresh Data Button -->
+                <button id="refresh-btn" class="btn btn-primary">
+                    <i data-lucide="refresh-cw" id="refresh-icon"></i>
+                    <span>ดึงข้อมูลล่าสุด (Sync)</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main>
+            
+            <!-- Alert bar for errors if Google Sheet fails to fetch -->
+            <div id="error-alert" class="alert-bar error hidden">
+                <i data-lucide="alert-circle"></i>
+                <span id="error-message">ไม่สามารถโหลดข้อมูลจาก Google Sheets ได้ กรุณาตรวจสอบอินเทอร์เน็ตหรือลิงก์ข้อมูล</span>
+            </div>
+
+            <!-- Dashboard Statistics (KPIs) -->
+            <section class="kpi-grid">
+                
+                <!-- KPI 1: Total Projects -->
+                <div class="kpi-card glass glass-hover">
+                    <div class="kpi-icon blue">
+                        <i data-lucide="folder-kanban"></i>
+                    </div>
+                    <div class="kpi-content">
+                        <div class="kpi-title">โครงการทั้งหมด</div>
+                        <div class="kpi-value" id="kpi-total-projects">-</div>
+                        <div class="kpi-trend neutral">
+                            <span>ติดตามการดำเนินงานปัจจุบัน</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI 2: Total Budget -->
+                <div class="kpi-card glass glass-hover">
+                    <div class="kpi-icon blue">
+                        <i data-lucide="wallet"></i>
+                    </div>
+                    <div class="kpi-content">
+                        <div class="kpi-title">งบประมาณโครงการทั้งหมด</div>
+                        <div class="kpi-value currency" id="kpi-total-budget">฿-</div>
+                        <div class="kpi-trend neutral">
+                            <span>จากงบประมาณอนุมัติสะสม</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI 3: Total Spent -->
+                <div class="kpi-card glass glass-hover">
+                    <div class="kpi-icon emerald">
+                        <i data-lucide="banknote"></i>
+                    </div>
+                    <div class="kpi-content">
+                        <div class="kpi-title">งบประมาณที่ใช้ไปแล้ว</div>
+                        <div class="kpi-value currency" id="kpi-spent-budget">฿-</div>
+                        <div class="kpi-trend up" id="kpi-spent-percentage-container">
+                            <i data-lucide="trending-up"></i>
+                            <span id="kpi-spent-percentage">- % ของทั้งหมด</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI 4: Total Remaining -->
+                <div class="kpi-card glass glass-hover">
+                    <div class="kpi-icon warning">
+                        <i data-lucide="coins"></i>
+                    </div>
+                    <div class="kpi-content">
+                        <div class="kpi-title">งบประมาณคงเหลือสุทธิ</div>
+                        <div class="kpi-value currency" id="kpi-remaining-budget">฿-</div>
+                        <div class="kpi-trend neutral" id="kpi-remaining-percentage-container">
+                            <span id="kpi-remaining-percentage">- % ของทั้งหมด</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI 5: Average Progress -->
+                <div class="kpi-card glass glass-hover">
+                    <div class="kpi-icon emerald">
+                        <i data-lucide="activity"></i>
+                    </div>
+                    <div class="kpi-content">
+                        <div class="kpi-title">ความคืบหน้าเฉลี่ย</div>
+                        <div class="kpi-value" id="kpi-avg-progress">- %</div>
+                        <div class="kpi-trend up">
+                            <span id="kpi-avg-progress-desc">ภาพรวมการขับเคลื่อนแผนงาน</span>
+                        </div>
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- Charts Section -->
+            <section class="charts-grid">
+                
+                <!-- Chart 1: Budget by Department -->
+                <div class="chart-card glass">
+                    <div class="chart-header">
+                        <div class="chart-title">
+                            <h2>การเปรียบเทียบงบประมาณตามกลุ่มงาน</h2>
+                            <p>งบประมาณอนุมัติ เปรียบเทียบกับ งบประมาณที่เบิกจ่ายจริง</p>
+                        </div>
+                    </div>
+                    <div class="chart-body">
+                        <!-- Chart container -->
+                        <div id="budget-chart"></div>
+                        <!-- Loader placeholder -->
+                        <div id="chart1-loader" class="skeleton skeleton-chart hidden"></div>
+                    </div>
+                </div>
+
+                <!-- Chart 2: Status Breakdown -->
+                <div class="chart-card glass">
+                    <div class="chart-header">
+                        <div class="chart-title">
+                            <h2>สัดส่วนสถานะโครงการ</h2>
+                            <p>การกระจายตัวสถานะความคืบหน้าโครงการทั้งหมด</p>
+                        </div>
+                    </div>
+                    <div class="chart-body">
+                        <!-- Chart container -->
+                        <div id="status-chart"></div>
+                        <!-- Loader placeholder -->
+                        <div id="chart2-loader" class="skeleton skeleton-chart hidden"></div>
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- Search, Filter & Controls Section -->
+            <section class="filter-section glass">
+                
+                <!-- Search input -->
+                <div class="search-wrapper">
+                    <i data-lucide="search" class="search-icon"></i>
+                    <input type="text" id="search-project" class="search-input" placeholder="ค้นหาชื่อโครงการ หรือผู้รับผิดชอบ...">
+                </div>
+
+                <!-- Filters -->
+                <div class="filter-group">
+                    <!-- Department Filter -->
+                    <select id="filter-dept" class="select-input">
+                        <option value="">ทุกกลุ่มงาน (ทั้งหมด)</option>
+                        <!-- Dynamic options will load here -->
+                    </select>
+
+                    <!-- Status Filter -->
+                    <select id="filter-status" class="select-input">
+                        <option value="">ทุกสถานะโครงการ</option>
+                        <option value="ยังไม่ดำเนินการ">ยังไม่ดำเนินการ</option>
+                        <option value="อยู่ระหว่างดำเนินการ">อยู่ระหว่างดำเนินการ</option>
+                        <option value="ดำเนินการแล้ว">ดำเนินการแล้ว</option>
+                    </select>
+                </div>
+
+            </section>
+
+            <!-- Projects Data Table -->
+            <section class="table-card glass">
+                <div class="table-header">
+                    <div class="table-title">
+                        <h2>ตารางรายการแผนงานและโครงการโรงเรียน</h2>
+                        <p id="table-subtitle">กำลังโหลดข้อมูลโครงการ...</p>
+                    </div>
+                </div>
+                
+                <div class="table-wrapper">
+                    <table id="projects-table">
+                        <thead>
+                            <tr>
+                                <th>รหัส</th>
+                                <th>ชื่อแผนงาน / โครงการ</th>
+                                <th>กลุ่มงาน</th>
+                                <th>ผู้รับผิดชอบ</th>
+                                <th>งบประมาณ</th>
+                                <th>ใช้ไปแล้ว</th>
+                                <th>คงเหลือ</th>
+                                <th>ความคืบหน้า</th>
+                                <th>สถานะ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="projects-table-body">
+                            <!-- Skeleton loader rows -->
+                            <tr class="skeleton-row-placeholder">
+                                <td colspan="9"><div class="skeleton skeleton-row"></div></td>
+                            </tr>
+                            <tr class="skeleton-row-placeholder">
+                                <td colspan="9"><div class="skeleton skeleton-row"></div></td>
+                            </tr>
+                            <tr class="skeleton-row-placeholder">
+                                <td colspan="9"><div class="skeleton skeleton-row"></div></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+        </main>
+
+        <!-- Footer -->
+        <footer class="glass">
+            <p>© 2026 โรงเรียนวัดพนมเศษ. พัฒนาขึ้นสำหรับระบบบริหารจัดการและติดตามโครงการของผู้บริหารสถานศึกษา</p>
+            <p style="margin-top: 0.5rem; font-size: 0.75rem;" id="sync-timestamp">ข้อมูลอัปเดตล่าสุด: ยังไม่ได้ดึงข้อมูล</p>
+        </footer>
+
+    </div>
+
+    <!-- Project Detail Modal -->
+    <div id="project-modal" class="modal-overlay">
+        <div class="modal-container glass">
+            <div class="modal-header">
+                <div class="modal-title">
+                    <span id="modal-project-code" class="project-code">000</span>
+                    <h3 style="margin-top: 0.5rem;" id="modal-project-name">ชื่อโครงการ</h3>
+                </div>
+                <button id="modal-close-btn" class="modal-close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="detail-grid">
+                    
+                    <div class="detail-item">
+                        <div class="detail-label">กลุ่มงาน / ฝ่าย</div>
+                        <div class="detail-value" id="modal-project-dept">-</div>
+                    </div>
+
+                    <div class="detail-item">
+                        <div class="detail-label">ผู้รับผิดชอบโครงการ</div>
+                        <div class="detail-value" id="modal-project-owner">-</div>
+                    </div>
+
+                    <div class="detail-item">
+                        <div class="detail-label">งบประมาณที่ได้รับอนุมัติ</div>
+                        <div class="detail-value currency" id="modal-project-budget">฿0.00</div>
+                    </div>
+
+                    <div class="detail-item">
+                        <div class="detail-label">งบประมาณเบิกจ่ายแล้ว</div>
+                        <div class="detail-value currency" id="modal-project-spent">฿0.00</div>
+                    </div>
+
+                    <div class="detail-item">
+                        <div class="detail-label">งบประมาณคงเหลือสุทธิ</div>
+                        <div class="detail-value currency" id="modal-project-remaining">฿0.00</div>
+                    </div>
+
+                    <div class="detail-item">
+                        <div class="detail-label">ความคืบหน้าการดำเนินงาน</div>
+                        <div class="detail-value" id="modal-project-progress">0%</div>
+                    </div>
+
+                    <div class="detail-item full-width">
+                        <div class="detail-label">แถบความคืบหน้าโครงการ</div>
+                        <div style="margin-top: 0.5rem;">
+                            <div class="progress-bar-container">
+                                <div id="modal-project-progress-fill" class="progress-bar-fill" style="width: 0%;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="detail-item full-width">
+                        <div class="detail-label">สถานะการดำเนินงานปัจจุบัน</div>
+                        <div style="margin-top: 0.5rem;">
+                            <span id="modal-project-status" class="status-badge">สถานะ</span>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Application Logic Script -->
+    <script src="app.js"></script>
+</body>
+</html>
