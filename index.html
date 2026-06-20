@@ -306,6 +306,33 @@
                     </div>
 
                 </div>
+                
+                <!-- Procurement Documents Section -->
+                <div class="documents-section">
+                    <h4 style="font-size: 0.95rem; font-weight: 600; margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem; color: var(--text-primary);">
+                        <i data-lucide="folder-open" style="width: 18px; height: 18px; color: var(--success);"></i>
+                        เอกสารจัดซื้อจัดจ้างที่เกี่ยวข้อง
+                    </h4>
+                    
+                    <!-- Documents list container -->
+                    <div id="modal-docs-list" class="docs-list">
+                        <!-- Dynamic file items will be rendered here -->
+                    </div>
+                    
+                    <!-- Document upload area -->
+                    <div class="upload-area" id="doc-upload-zone">
+                        <input type="file" id="doc-file-input" style="display: none;" multiple>
+                        <label for="doc-file-input" style="cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 0.5rem;">
+                            <i data-lucide="upload-cloud" style="width: 28px; height: 28px; color: var(--success);"></i>
+                            <span style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary);">คลิก หรือ ลากไฟล์มาที่นี่เพื่ออัปโหลด</span>
+                            <span style="font-size: 0.7rem; color: var(--text-muted);">รองรับ PDF, Word, Excel, รูปภาพ (จำลองการบันทึกในเครื่อง)</span>
+                        </label>
+                    </div>
+                    <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.5rem; display: flex; align-items: flex-start; gap: 0.25rem;">
+                        <i data-lucide="info" style="width: 12px; height: 12px; flex-shrink: 0; margin-top: 2px; color: var(--success);"></i>
+                        <span>สำหรับการใช้งานจริง แนะนำให้อัปโหลดเข้า Google Drive แล้วนำลิงก์แชร์มาใส่ใน Google Sheet</span>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

@@ -141,6 +141,42 @@ function setupEventListeners() {
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') closeModal();
     });
+    
+    // Document Upload & Drag-and-Drop Event Listeners
+    const uploadZone = document.getElementById('doc-upload-zone');
+    const fileInput = document.getElementById('doc-file-input');
+    
+    if (uploadZone && fileInput) {
+        // Drag & Drop visual indicators
+        ['dragenter', 'dragover'].forEach(eventName => {
+            uploadZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                uploadZone.classList.add('dragover');
+            }, false);
+        });
+        
+        ['dragleave', 'drop'].forEach(eventName => {
+            uploadZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                uploadZone.classList.remove('dragover');
+            }, false);
+        });
+        
+        // Handle drop
+        uploadZone.addEventListener('drop', (e) => {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            handleUserFilesUpload(files);
+        });
+        
+        // Handle click file selection
+        fileInput.addEventListener('change', (e) => {
+            const files = e.target.files;
+            handleUserFilesUpload(files);
+        });
+    }
 }
 
 // --- Data Fetching & Caching (JSONP to bypass CORS on file://) ---
@@ -209,6 +245,10 @@ window.googleSheetsCallback = function(response) {
 
 function processDashboardData(response, updateTime, isCached) {
     try {
+        const cols = response.table.cols;
+        // Dynamically find index of document/link column in Google Sheets
+        const docColIndex = cols.findIndex(col => col && col.label && (col.label.includes('เอกสาร') || col.label.includes('ลิงก์')));
+        
         const rows = response.table.rows;
         allProjects = rows.map(row => {
             const cells = row.c;
@@ -233,6 +273,8 @@ function processDashboardData(response, updateTime, isCached) {
             const progress = getNum(7);
             const status = getVal(8, 'ยังไม่ดำเนินการ').toString().trim();
             
+            const documentUrl = docColIndex !== -1 ? getVal(docColIndex, '').toString().trim() : '';
+            
             return {
                 code,
                 name,
@@ -242,7 +284,8 @@ function processDashboardData(response, updateTime, isCached) {
                 spent,
                 remaining,
                 progress,
-                status
+                status,
+                documentUrl
             };
         }).filter(p => p.code !== '');
         
@@ -642,7 +685,10 @@ function renderProjectsTable(projects) {
         row.innerHTML = `
             <td><span class="project-code">${p.code}</span></td>
             <td>
-                <div class="project-name">${p.name}</div>
+                <div class="project-name">
+                    ${p.name}
+                    ${p.documentUrl ? `<span class="doc-badge" title="มีเอกสารจัดซื้อจัดจ้างแนบ" onclick="event.stopPropagation(); window.open('${p.documentUrl}', '_blank')"><i data-lucide="file-text" style="width: 11px; height: 11px;"></i></span>` : ''}
+                </div>
             </td>
             <td><span class="project-dept">${p.department}</span></td>
             <td>${p.owner}</td>
@@ -702,10 +748,180 @@ function openProjectDetails(projectCode) {
     modalProjStatus.className = `status-badge ${badgeClass}`;
     modalProjStatus.textContent = project.status;
     
+    // Render procurement documents in modal
+    renderModalDocuments(project.code, project.documentUrl);
+    
     // Add active class to overlay to show modal
     projectModal.classList.add('active');
 }
 
 function closeModal() {
     projectModal.classList.remove('active');
+}
+
+// --- Procurement Document System Helpers ---
+
+function formatBytes(bytes, decimals = 2) {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const dm = decimals < 0 ? 0 : decimals;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+}
+
+function handleUserFilesUpload(files) {
+    if (!files || files.length === 0) return;
+    const projectCode = modalProjCode.textContent;
+    const project = allProjects.find(p => p.code === projectCode);
+    if (!project) return;
+    
+    for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        // Limit file size to 2MB to avoid localStorage quota limits
+        if (file.size > 2 * 1024 * 1024) {
+            alert(`ไฟล์ "${file.name}" มีขนาดใหญ่เกินไป (จำกัดขนาดไม่เกิน 2MB เพื่อความปลอดภัยของเบราว์เซอร์ในการรันแบบ Offline)`);
+            continue;
+        }
+        
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            const fileBase64 = event.target.result;
+            const userDocsKey = `user_docs_${projectCode}`;
+            const existingDocs = JSON.parse(localStorage.getItem(userDocsKey) || '[]');
+            
+            const newDoc = {
+                id: 'doc_' + new Date().getTime() + '_' + Math.random().toString(36).substr(2, 5),
+                name: file.name,
+                size: formatBytes(file.size),
+                date: new Date().toLocaleDateString('th-TH') + ' ' + new Date().toLocaleTimeString('th-TH'),
+                type: file.type,
+                content: fileBase64
+            };
+            
+            existingDocs.push(newDoc);
+            localStorage.setItem(userDocsKey, JSON.stringify(existingDocs));
+            
+            // Re-render documents list in modal
+            renderModalDocuments(projectCode, project.documentUrl);
+        };
+        reader.readAsDataURL(file);
+    }
+}
+
+function renderModalDocuments(projectCode, googleSheetDocUrl) {
+    const docsList = document.getElementById('modal-docs-list');
+    if (!docsList) return;
+    docsList.innerHTML = '';
+    
+    let hasDocs = false;
+    
+    // 1. Render Google Sheet document link
+    if (googleSheetDocUrl) {
+        hasDocs = true;
+        const docItem = document.createElement('div');
+        docItem.className = 'doc-item';
+        docItem.innerHTML = `
+            <div class="doc-info">
+                <div class="doc-icon"><i data-lucide="file-text"></i></div>
+                <div class="doc-details">
+                    <div class="doc-name">เอกสารจัดซื้อจัดจ้างหลัก (ระบบ)</div>
+                    <div class="doc-meta">ลิงก์แนบจาก Google Sheet</div>
+                </div>
+            </div>
+            <div class="doc-actions">
+                <button class="doc-btn" title="เปิดเอกสาร" onclick="window.open('${googleSheetDocUrl}', '_blank')">
+                    <i data-lucide="external-link" style="width: 14px; height: 14px;"></i>
+                </button>
+            </div>
+        `;
+        docsList.appendChild(docItem);
+    }
+    
+    // 2. Render user-uploaded documents from localStorage
+    const userDocsKey = `user_docs_${projectCode}`;
+    const userDocs = JSON.parse(localStorage.getItem(userDocsKey) || '[]');
+    
+    if (userDocs.length > 0) {
+        hasDocs = true;
+        userDocs.forEach(doc => {
+            const docItem = document.createElement('div');
+            docItem.className = 'doc-item';
+            
+            // Determine icon based on file type
+            let iconName = 'file';
+            if (doc.type.includes('pdf')) iconName = 'file-text';
+            else if (doc.type.includes('image')) iconName = 'image';
+            else if (doc.type.includes('sheet') || doc.type.includes('excel')) iconName = 'table-properties';
+            
+            docItem.innerHTML = `
+                <div class="doc-info">
+                    <div class="doc-icon"><i data-lucide="${iconName}"></i></div>
+                    <div class="doc-details">
+                        <div class="doc-name" title="${doc.name}">${doc.name}</div>
+                        <div class="doc-meta">${doc.size} | อัปโหลดเมื่อ ${doc.date}</div>
+                    </div>
+                </div>
+                <div class="doc-actions">
+                    <button class="doc-btn download-doc-btn" data-id="${doc.id}" title="ดาวน์โหลด">
+                        <i data-lucide="download" style="width: 14px; height: 14px;"></i>
+                    </button>
+                    <button class="doc-btn danger-hover delete-doc-btn" data-id="${doc.id}" title="ลบไฟล์">
+                        <i data-lucide="trash-2" style="width: 14px; height: 14px;"></i>
+                    </button>
+                </div>
+            `;
+            
+            // Bind actions
+            docItem.querySelector('.download-doc-btn').addEventListener('click', (e) => {
+                e.stopPropagation();
+                downloadBase64File(doc.content, doc.name);
+            });
+            
+            docItem.querySelector('.delete-doc-btn').addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (confirm(`คุณต้องการลบเอกสาร "${doc.name}" ใช่หรือไม่?`)) {
+                    deleteUserDocument(projectCode, doc.id, googleSheetDocUrl);
+                }
+            });
+            
+            docsList.appendChild(docItem);
+        });
+    }
+    
+    if (!hasDocs) {
+        const emptyDiv = document.createElement('div');
+        emptyDiv.style.textAlign = 'center';
+        emptyDiv.style.padding = '1.25rem';
+        emptyDiv.style.color = 'var(--text-muted)';
+        emptyDiv.style.fontSize = '0.8rem';
+        emptyDiv.style.background = 'rgba(255,255,255,0.01)';
+        emptyDiv.style.borderRadius = '10px';
+        emptyDiv.innerHTML = `
+            <i data-lucide="file-warning" style="display: block; margin: 0 auto 0.25rem auto; width: 20px; height: 20px; color: var(--text-muted);"></i>
+            ยังไม่มีเอกสารแนบในโครงการนี้
+        `;
+        docsList.appendChild(emptyDiv);
+    }
+    
+    lucide.createIcons();
+}
+
+function downloadBase64File(base64Content, fileName) {
+    const link = document.createElement('a');
+    link.href = base64Content;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+function deleteUserDocument(projectCode, docId, googleSheetDocUrl) {
+    const userDocsKey = `user_docs_${projectCode}`;
+    const existingDocs = JSON.parse(localStorage.getItem(userDocsKey) || '[]');
+    const updatedDocs = existingDocs.filter(doc => doc.id !== docId);
+    localStorage.setItem(userDocsKey, JSON.stringify(updatedDocs));
+    
+    // Re-render
+    renderModalDocuments(projectCode, googleSheetDocUrl);
 }
